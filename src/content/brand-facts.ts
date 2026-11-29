@@ -16,7 +16,6 @@ export interface BrandFacts {
   cod: boolean;
   nationwideShipping: boolean;
   returnDays: number;
-  bank: { bank_name: string; account_number: string; account_name: string };
   opens: string;
   closes: string;
   returnsSummary: string;
@@ -43,7 +42,6 @@ export const brandFacts: Readonly<BrandFacts> = {
   cod: true,
   nationwideShipping: true,
   returnDays: 7,
-  bank: { bank_name: "Ngân hàng TMCP Công Thương Việt Nam (VietinBank)", account_number: "112003063688", account_name: "CTY TNHH SX TM DV FRESHBAG" },
   opens: "08:00",
   closes: "17:30",
   returnsSummary: "Hỗ trợ đổi trả trong 7 ngày kể từ khi nhận hàng: lỗi do shop miễn phí vận chuyển; đổi ý khách chịu phí 2 chiều (còn nguyên tem nhãn, chưa sử dụng).",

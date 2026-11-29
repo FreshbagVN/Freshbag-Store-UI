@@ -1,4 +1,3 @@
-import { Analytics } from "@/components/Analytics";
 import type { Metadata } from "next";
 import { createMetadata, IS_PRODUCTION, SITE_URL, organizationJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/JsonLd";
@@ -21,7 +20,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const [settings, tree] = await Promise.all([getSiteSettings(), getCategoryTree()]);
   const contact = toSiteContact(settings);
   const testBanner = settings ? (settings.testBannerEnabled ? settings.testBannerText.trim() || DEFAULT_TEST_BANNER : null) : IS_PRODUCTION ? null : DEFAULT_TEST_BANNER;
-  return <html lang="vi" className={beVietnam.variable}><head><link rel="preconnect" href="https://cf.shopee.vn" crossOrigin="anonymous"/><link rel="dns-prefetch" href="https://cf.shopee.vn"/></head><body><Analytics/><JsonLd data={organizationJsonLd(contact)}/><CartProvider>
+  return <html lang="vi" className={beVietnam.variable}><head><link rel="preconnect" href="https://cf.shopee.vn" crossOrigin="anonymous"/><link rel="dns-prefetch" href="https://cf.shopee.vn"/></head><body><JsonLd data={organizationJsonLd(contact)}/><CartProvider>
     <a className="skip-link" href="#noi-dung">Bỏ qua điều hướng</a>
     <SiteHeader categories={nonEmptyTree(tree)} contact={contact} testBanner={testBanner}/><main id="noi-dung" className="site-main">{children}</main><SiteFooter contact={contact}/>
   </CartProvider></body></html>;

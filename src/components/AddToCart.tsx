@@ -1,12 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { trackEvent } from "@/lib/analytics";
 import { useCart } from "@/lib/cart";
 import type { WebProductModelDto, WebVariantAxisDto } from "@/lib/storefront/types";
 
 export type PurchaseProps = {
-  itemId: number; name: string; image: string | null;
+  itemId: number; name: string; image: string | null; slug?: string | null;
   axes: WebVariantAxisDto[]; models: WebProductModelDto[];
   basePrice: number; inStock: boolean;
 };
@@ -20,10 +19,10 @@ export function usesAxes(axes: WebVariantAxisDto[], models: WebProductModelDto[]
 
 /**
  * Variant selection and add-to-cart. A model is sellable only when `inStock`; out-of-stock options, adding and
- * buying are blocked. The cart line shape is unchanged (`{item_id, model_id, name, variant_name, image, price, qty}`);
- * the price is display-only, the checkout quote is authoritative.
+ * buying are blocked. The cart line is `{item_id, model_id, name, variant_name, image, price, qty, slug}`; the price is
+ * display-only, the checkout quote is authoritative.
  */
-export function useProductPurchase({ itemId, name, image, axes, models, basePrice, inStock }: PurchaseProps) {
+export function useProductPurchase({ itemId, name, image, slug, axes, models, basePrice, inStock }: PurchaseProps) {
   const { add, count } = useCart();
   const router = useRouter();
   const axisMode = usesAxes(axes, models);
@@ -65,8 +64,7 @@ export function useProductPurchase({ itemId, name, image, axes, models, basePric
     if (models.length && !variant) { setErr("Phân loại này không có sẵn"); return false; }
     if (variant && !variant.inStock) { setErr("Phân loại này đã hết hàng"); return false; }
     if (price == null) { setErr("Sản phẩm chưa có giá, vui lòng liên hệ shop"); return false; }
-    add({ item_id: itemId, model_id: variant?.modelId ?? null, name, variant_name: variant?.name ?? null, image: selectedImage, price, qty });
-    trackEvent("add_to_cart", { currency: "VND", value: price * qty, items: [{ item_id: String(itemId), item_name: name, item_variant: variant?.name, price, quantity: qty }] });
+    add({ item_id: itemId, model_id: variant?.modelId ?? null, name, variant_name: variant?.name ?? null, image: selectedImage, price, qty, slug: slug ?? null });
     if (buyNow) router.push("/thanh-toan"); else setAdded(true);
     return true;
   }

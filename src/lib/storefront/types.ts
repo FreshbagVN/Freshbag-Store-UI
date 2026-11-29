@@ -4,11 +4,26 @@
  * Only the web routes this site reads are typed here.
  */
 
+/**
+ * `messageParams` of an error detail. The edge passes only whitelisted values: `field` (camelCase JSON path such as
+ * `phone`, `invoice.taxCode`, `lines[2].quantity`) for `ValidationFailed`, and `index`/`itemId`/`modelId` per line for
+ * `OutOfStock`.
+ */
+export type ApiErrorDetailParams = {
+  field?: string;
+  index?: number;
+  itemId?: number;
+  modelId?: number;
+  [key: string]: unknown;
+};
+
+export type ApiErrorDetail = { message?: string | null; messageParams?: ApiErrorDetailParams | null };
+
 export type ApiError = {
   code?: string | null;
   message: string;
   messageParams?: Record<string, unknown> | null;
-  details?: { message?: string | null; messageParams?: Record<string, unknown> | null }[] | null;
+  details?: ApiErrorDetail[] | null;
 };
 
 export type ApiEnvelope<T> = {
@@ -173,3 +188,106 @@ export const PAGE_KEYS = [
   "dieu-khoan-su-dung",
 ] as const;
 export type PageKey = (typeof PAGE_KEYS)[number];
+
+/* ---- Checkout (`/api/web/checkout/quote`, `/api/web/orders`, `/api/web/orders/{code}/lookup`, `/api/web/admin-units`) ---- */
+
+export type WebCartQuoteLineRequestDto = { itemId: number; modelId: number; quantity: number };
+
+/** 1–50 lines (unique itemId+modelId pair, quantity 1–999), province `^\d{2}$`, ward `^\d{5}$`. */
+export type WebCartQuoteRequestDto = { lines: WebCartQuoteLineRequestDto[]; provinceCode: string; wardCode: string };
+
+/** Wire values of `WebCartQuoteLineDto.state`. */
+export const QUOTE_LINE_STATES = ["Available", "OutOfStock", "NotSold"] as const;
+export type WebQuoteLineState = (typeof QUOTE_LINE_STATES)[number];
+
+export type WebCartQuoteLineDto = {
+  itemId: number;
+  modelId: number;
+  quantity: number;
+  name: string;
+  variantName?: string | null;
+  imageUrl?: string | null;
+  unitPrice?: number | null;
+  originalUnitPrice?: number | null;
+  discountPercent?: number | null;
+  lineTotal?: number | null;
+  /** `Available`, `OutOfStock` or `NotSold` (typed as string: an unknown future value must not break the page). */
+  state: WebQuoteLineState | (string & {});
+};
+
+/** When any line is not `Available`: `shippingFee`, `total`, `quoteToken` and `expiresUtc` are null (no error is set). */
+export type WebCartQuoteDto = {
+  lines: WebCartQuoteLineDto[];
+  subtotal: number;
+  shippingFee?: number | null;
+  total?: number | null;
+  quoteToken?: string | null;
+  expiresUtc?: string | null;
+};
+
+/** Pins of the live privacy and terms pages (`version` + `contentHash`). Missing pins mean `accepted: false`. */
+export type WebOrderConsentDto = {
+  accepted: boolean;
+  privacyVersion?: number | null;
+  privacyContentHash?: string | null;
+  termsVersion?: number | null;
+  termsContentHash?: string | null;
+};
+
+export const INVOICE_BUYER_TYPES = ["Company", "Individual"] as const;
+export type WebInvoiceBuyerType = (typeof INVOICE_BUYER_TYPES)[number];
+
+/** Every field is required when an invoice is asked for. Tax code `^\d{10}(\d{3})?$`, buyerName ≤200, address ≤300, email ≤254. */
+export type WebOrderInvoiceDto = {
+  buyerType: WebInvoiceBuyerType;
+  taxCode: string;
+  buyerName: string;
+  address: string;
+  email: string;
+};
+
+/** Province/ward must equal the quoted ones (otherwise `PriceChanged`). Cash on delivery is implied. */
+export type WebPlaceOrderRequestDto = {
+  clientOrderKey: string;
+  quoteToken: string;
+  name: string;
+  phone: string;
+  provinceCode: string;
+  wardCode: string;
+  street: string;
+  note?: string | null;
+  consent: WebOrderConsentDto;
+  invoice?: WebOrderInvoiceDto | null;
+};
+
+export type WebPlacedOrderDto = {
+  code: string;
+  status: string;
+  statusLabel: string;
+  subtotal: number;
+  shippingFee: number;
+  total: number;
+  placedUtc: string;
+};
+
+export type WebOrderLookupRequestDto = { phone: string };
+
+export type WebOrderLookupLineDto = { productName: string; variantName?: string | null; quantity: number; lineTotal: number };
+export type WebOrderTimelineEntryDto = { status: string; label: string; atUtc: string };
+
+export type WebOrderLookupDto = {
+  code: string;
+  status: string;
+  statusLabel: string;
+  placedUtc: string;
+  items: WebOrderLookupLineDto[];
+  subtotal: number;
+  shippingFee: number;
+  total: number;
+  cancelReason?: string | null;
+  cancelReasonLabel?: string | null;
+  timeline: WebOrderTimelineEntryDto[];
+};
+
+export type WebAdminUnitDto = { code: string; name: string };
+export type WebAdminUnitListDto = { units: WebAdminUnitDto[] };

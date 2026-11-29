@@ -11,6 +11,8 @@ export type CartLine = {
   image: string | null;
   price: number; // chỉ để hiển thị; giá thật do máy chủ tính lại khi đặt hàng
   qty: number;
+  /** Slug for the product link (`productPath`); lines saved before it existed have none and link by bare id. */
+  slug?: string | null;
 };
 
 type Ctx = {
@@ -68,7 +70,7 @@ const actions = {
     const ex = cur.find((x) => x.key === key);
     write(
       ex
-        ? cur.map((x) => (x.key === key ? { ...x, qty: Math.min(99, x.qty + l.qty), price: l.price } : x))
+        ? cur.map((x) => (x.key === key ? { ...x, qty: Math.min(99, x.qty + l.qty), price: l.price, ...(l.slug ? { slug: l.slug } : {}) } : x))
         : [...cur, { ...l, key, qty: Math.min(99, l.qty) }],
     );
   },

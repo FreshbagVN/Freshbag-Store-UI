@@ -419,8 +419,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .b2b-hero-copy p { font-size: 15px; line-height: 1.6; }
 .b2b-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .b2b-zalo { background: white; color: var(--color-brand); border: 1px solid var(--color-brand); }
-.bank-details { overflow-wrap: anywhere; }
-.bank-details dl { display: grid; grid-template-columns: 110px minmax(0,1fr); gap: 8px; font-size: 14px; margin-top: 12px; }
 @media(max-width:767px) {
   .b2b-hero { min-height: 740px; align-items: flex-start; }
   .b2b-hero-picture { top: auto; }

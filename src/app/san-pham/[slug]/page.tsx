@@ -1,5 +1,4 @@
 /* eslint-disable @next/next/no-img-element -- PR_RULES 8.4. */
-import { ConversionEvent } from "@/components/Analytics";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -74,11 +73,10 @@ export default async function ProductPage({ params }: Props) {
 
   return <div className="freshbag-pdp">
     <TrackRecentlyViewed card={card}/>
-    <ConversionEvent name="view_item" params={{ currency: "VND", value: p.price, items: [{ item_id: String(p.itemId), item_name: p.name }] }}/>
     <JsonLd data={breadcrumbJsonLd(crumbs)}/><JsonLd data={productSchema}/>
     <nav className="breadcrumb pdp-breadcrumb" aria-label="Đường dẫn"><Container><ol>{crumbs.map((c, i) => <li key={c.href}>{i > 0 && <span aria-hidden="true">/ </span>}{i === crumbs.length - 1 ? <span aria-current="page">{c.name}</span> : <Link href={c.href}>{c.name}</Link>}</li>)}</ol></Container></nav>
     <Container className="pdp-container"><article>
-      <ProductDetail key={p.itemId} itemId={p.itemId} name={p.name} image={images[0] ?? null} axes={p.axes} models={p.models} basePrice={p.price} inStock={p.inStock} media={media} modelImages={modelImages} originalPrice={p.originalPrice ?? null} discountPercent={p.discountPercent ?? null} zaloUrl={zaloUrl} hotline={settings?.hotline?.trim() || null}/>
+      <ProductDetail key={p.itemId} itemId={p.itemId} slug={p.slug} name={p.name} image={images[0] ?? null} axes={p.axes} models={p.models} basePrice={p.price} inStock={p.inStock} media={media} modelImages={modelImages} originalPrice={p.originalPrice ?? null} discountPercent={p.discountPercent ?? null} zaloUrl={zaloUrl} hotline={settings?.hotline?.trim() || null}/>
       <ProductSpecifications rows={specRows(p)}/>
       <ProductDescription><div className="product-description">{paragraphs.length || descriptionImages.length ? <>{paragraphs.map((text, i) => <p key={`t${i}`}>{text}</p>)}{descriptionImages.map((src, i) => <img key={`i${i}`} src={src} alt={`${p.name.slice(0, 90)} – chi tiết ${i + 1}`} width="800" height="800" loading="lazy" decoding="async"/>)}</> : <p>Thông tin chi tiết đang được cập nhật.{zaloUrl && <> Nhắn <a href={zaloUrl}>Freshbag qua Zalo</a> để được tư vấn về mẫu này.</>}</p>}</div></ProductDescription>
     </article>

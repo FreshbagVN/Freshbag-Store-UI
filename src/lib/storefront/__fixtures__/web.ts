@@ -4,6 +4,15 @@
  */
 import type {
   ApiEnvelope,
+  ApiErrorDetail,
+  WebAdminUnitDto,
+  WebAdminUnitListDto,
+  WebCartQuoteDto,
+  WebCartQuoteLineDto,
+  WebCartQuoteRequestDto,
+  WebOrderLookupDto,
+  WebPlacedOrderDto,
+  WebPlaceOrderRequestDto,
   WebCatalogPageDto,
   WebCategoryNodeDto,
   WebContentPreviewDto,
@@ -30,8 +39,8 @@ const shopee = (n: number) => `https://cf.shopee.vn/file/fixture-${n}`;
 export function ok<T>(data: T): ApiEnvelope<T> {
   return { data, meta: { status: "200", traceId: "fixture" }, error: null };
 }
-export function fail(code: string, message = "fixture error"): ApiEnvelope<never> {
-  return { data: null, meta: { status: "200", traceId: "fixture" }, error: { code, message } };
+export function fail(code: string, message = "fixture error", details?: ApiErrorDetail[]): ApiEnvelope<never> {
+  return { data: null, meta: { status: "200", traceId: "fixture" }, error: details ? { code, message, details } : { code, message } };
 }
 
 export function card(itemId: number, overrides: Partial<WebProductCardDto> = {}): WebProductCardDto {
@@ -165,4 +174,160 @@ export function preview(token: string): WebContentPreviewDto | null {
   if (token === PREVIEW_TOKENS.home) return { kind: "HomeSection", key: "hero", homeSection: HOME.sections[0] };
   if (token === PREVIEW_TOKENS.settings) return { kind: "SiteSettings", key: "site", settings: { ...SETTINGS, testBannerEnabled: true } };
   return null;
+}
+
+/* ---- Checkout fixtures (quote, place, lookup, admin units) ---- */
+
+/** Quote tokens the mock understands: `ok` places, `expired` → PriceChanged, `outOfStock` → OutOfStock on place. */
+export const QUOTE_TOKENS = { ok: "qt-ok", expired: "qt-expired", outOfStock: "qt-oos" };
+/** Quote triggers by ward code; `outage` answers HTTP 503. */
+export const WARDS = { ok: "26734", unsupported: "99999", shippingDown: "88888", outage: "50300" };
+/** Place triggers by phone (any format). */
+export const PHONES = { ok: "0901234567", capReached: "0900000003", closed: "0900000004", consentOutdated: "0900000005" };
+/** Place trigger: this tax code → ValidationFailed on `Invoice.TaxCode` (edge casing, to exercise case-insensitive mapping). */
+export const BAD_TAX_CODE = "0000000000";
+export const LOOKUP = { code: "FB-TEST0001", phone: "0901234567", rateLimited: "FB-LIMIT429" };
+export const SHIPPING_FEE = 30000;
+
+export const ADMIN_PROVINCES: WebAdminUnitDto[] = [
+  { code: "79", name: "Thành phố Hồ Chí Minh" },
+  { code: "01", name: "Thành phố Hà Nội" },
+];
+export const ADMIN_WARDS: Record<string, WebAdminUnitDto[]> = {
+  "79": [
+    { code: WARDS.ok, name: "Phường Phú Lâm" },
+    { code: "26737", name: "Phường Bình Tiên" },
+    { code: WARDS.unsupported, name: "Phường Thử SPX không giao" },
+    { code: WARDS.shippingDown, name: "Phường Thử SPX gián đoạn" },
+    { code: WARDS.outage, name: "Phường Thử hệ thống lỗi" },
+  ],
+  "01": [
+    { code: "00004", name: "Phường Ba Đình" },
+    { code: "00070", name: "Phường Hoàn Kiếm" },
+  ],
+};
+
+export function adminUnits(parent: string | null): WebAdminUnitListDto {
+  return { units: parent ? (ADMIN_WARDS[parent] ?? []) : ADMIN_PROVINCES };
+}
+
+/** A phone as typed → `0xxxxxxxxx` (separators removed, +84/84 prefix → 0). */
+export function phoneDigits(raw: unknown): string {
+  const digits = typeof raw === "string" ? raw.replace(/[\s.\-]/g, "").replace(/^\+/, "") : "";
+  return digits.startsWith("84") ? `0${digits.slice(2)}` : digits;
+}
+
+/** JSON with sorted object keys (the mock's replay fingerprint). */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v,
+  );
+}
+
+const field = (name: string): ApiErrorDetail => ({ message: "zalo.errors.ValidationFailed", messageParams: { field: name } });
+
+/** The mock edge's quote: OutOfStock/NotSold lines give no token; ward triggers give the shipping refusals. */
+export function quoteCart(request: Partial<WebCartQuoteRequestDto> | null, now = Date.now()): ApiEnvelope<WebCartQuoteDto> {
+  const lines = Array.isArray(request?.lines) ? request.lines : [];
+  const bad: ApiErrorDetail[] = [];
+  if (lines.length < 1 || lines.length > 50) bad.push(field("lines"));
+  if (!/^\d{2}$/.test(String(request?.provinceCode ?? ""))) bad.push(field("provinceCode"));
+  if (!/^\d{5}$/.test(String(request?.wardCode ?? ""))) bad.push(field("wardCode"));
+  if (bad.length) return fail("ValidationFailed", "fixture validation", bad);
+  if (request!.wardCode === WARDS.unsupported) return fail("ShippingAddressUnsupported");
+  if (request!.wardCode === WARDS.shippingDown) return fail("ShippingUnavailable");
+  if (!ADMIN_WARDS[request!.provinceCode!]?.some((w) => w.code === request!.wardCode)) return fail("AddressInvalid");
+
+  const quoted: WebCartQuoteLineDto[] = lines.map((line) => {
+    const detail = DETAILS[line.itemId];
+    const model = detail?.models.find((m) => m.modelId === line.modelId);
+    if (!detail || !model) return { itemId: line.itemId, modelId: line.modelId, quantity: line.quantity, name: `Sản phẩm ${line.itemId}`, variantName: null, imageUrl: null, unitPrice: null, originalUnitPrice: null, discountPercent: null, lineTotal: null, state: "NotSold" };
+    const state = line.itemId === IDS.outOfStock || !model.inStock ? "OutOfStock" : "Available";
+    return {
+      itemId: line.itemId,
+      modelId: line.modelId,
+      quantity: line.quantity,
+      name: detail.name,
+      variantName: model.name,
+      imageUrl: model.imageUrl ?? detail.images[0] ?? null,
+      unitPrice: model.price,
+      originalUnitPrice: model.originalPrice ?? null,
+      discountPercent: model.discountPercent ?? null,
+      lineTotal: state === "Available" ? model.price * line.quantity : null,
+      state,
+    };
+  });
+  const subtotal = quoted.reduce((sum, l) => sum + (l.lineTotal ?? 0), 0);
+  const allAvailable = quoted.every((l) => l.state === "Available");
+  return ok({
+    lines: quoted,
+    subtotal,
+    shippingFee: allAvailable ? SHIPPING_FEE : null,
+    total: allAvailable ? subtotal + SHIPPING_FEE : null,
+    quoteToken: allAvailable ? QUOTE_TOKENS.ok : null,
+    expiresUtc: allAvailable ? new Date(now + 15 * 60_000).toISOString() : null,
+  });
+}
+
+/**
+ * The mock edge's placement refusal for a body, or null when it would place. Consent is NOT checked: the fixtures
+ * never publish `dieu-khoan-su-dung` (MISSING_PAGE_KEY), so the site sends `accepted: false` and placement must still
+ * be exercisable. Use the `consentOutdated` phone for that refusal.
+ */
+export function placeRefusal(request: Partial<WebPlaceOrderRequestDto> | null): ApiEnvelope<never> | null {
+  const bad: ApiErrorDetail[] = [];
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(String(request?.clientOrderKey ?? ""))) bad.push(field("clientOrderKey"));
+  if (!request?.quoteToken) bad.push(field("quoteToken"));
+  if (!/^0[35789]\d{8}$/.test(phoneDigits(request?.phone))) bad.push(field("phone"));
+  if (request?.invoice?.taxCode === BAD_TAX_CODE) bad.push(field("Invoice.TaxCode"));
+  if (bad.length) return fail("ValidationFailed", "fixture validation", bad);
+  const phone = phoneDigits(request!.phone);
+  if (phone === PHONES.closed) return fail("OrderingClosed");
+  if (request!.quoteToken === QUOTE_TOKENS.outOfStock) return fail("OutOfStock", "fixture", [{ message: "zalo.errors.OutOfStock", messageParams: { index: 0, itemId: IDS.ok, modelId: 1 } }]);
+  if (request!.quoteToken !== QUOTE_TOKENS.ok) return fail("PriceChanged");
+  if (phone === PHONES.capReached) return fail("OpenOrderCapReached");
+  if (phone === PHONES.consentOutdated) return fail("ConsentOutdated");
+  return null;
+}
+
+export function placedOrder(code: string, now = Date.now()): WebPlacedOrderDto {
+  return { code, status: "Placed", statusLabel: "Chờ xác nhận", subtotal: 150000, shippingFee: SHIPPING_FEE, total: 150000 + SHIPPING_FEE, placedUtc: new Date(now).toISOString() };
+}
+
+export const LOOKUP_ORDER: WebOrderLookupDto = {
+  code: LOOKUP.code,
+  status: "InDelivery",
+  statusLabel: "Đang giao",
+  placedUtc: "2026-11-25T02:00:00Z",
+  items: [
+    { productName: "Balo X", variantName: "Đen,M", quantity: 1, lineTotal: 150000 },
+    { productName: "Balo X", variantName: "Kem,M", quantity: 2, lineTotal: 300000 },
+  ],
+  subtotal: 450000,
+  shippingFee: SHIPPING_FEE,
+  total: 450000 + SHIPPING_FEE,
+  cancelReason: null,
+  cancelReasonLabel: null,
+  timeline: [
+    { status: "Placed", label: "Đã đặt hàng", atUtc: "2026-11-25T02:00:00Z" },
+    { status: "Confirmed", label: "Đã xác nhận", atUtc: "2026-11-25T03:10:00Z" },
+    { status: "InDelivery", label: "Đang giao", atUtc: "2026-11-26T01:00:00Z" },
+  ],
+};
+
+/** A placed mock order as a lookup answer. */
+export function lookupOf(order: WebPlacedOrderDto): WebOrderLookupDto {
+  return {
+    code: order.code,
+    status: order.status,
+    statusLabel: order.statusLabel,
+    placedUtc: order.placedUtc,
+    items: [{ productName: "Balo X", variantName: "Đen,M", quantity: 1, lineTotal: order.subtotal }],
+    subtotal: order.subtotal,
+    shippingFee: order.shippingFee,
+    total: order.total,
+    cancelReason: null,
+    cancelReasonLabel: null,
+    timeline: [{ status: order.status, label: order.statusLabel, atUtc: order.placedUtc }],
+  };
 }

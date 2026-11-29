@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildQueryString, storefrontFetchRaw, storefrontGet } from "./client";
-import { StorefrontUnavailableError } from "./errors";
+import { buildQueryString, storefrontFetchRaw, storefrontGet, storefrontPost } from "./client";
+import { isRateLimited, StorefrontUnavailableError } from "./errors";
 import { CATEGORIES, fail, ok } from "./__fixtures__/web";
 
 const KEY = "k".repeat(40);
@@ -138,5 +138,85 @@ describe("storefrontFetchRaw", () => {
   it("throws on a network error", async () => {
     mockFetch(() => Promise.reject(new Error("down")));
     await expect(storefrontFetchRaw("/x")).rejects.toBeInstanceOf(StorefrontUnavailableError);
+  });
+});
+
+describe("storefrontGet cached revalidate", () => {
+  it("uses a per-request revalidate when given", async () => {
+    const fn = mockFetch(json(ok({ units: [] })));
+    await storefrontGet("/api/web/admin-units", { cache: "cached", tags: ["admin-units"], revalidate: 86400 });
+    expect(call(fn).init.next).toEqual({ revalidate: 86400, tags: ["admin-units"] });
+  });
+});
+
+describe("storefrontPost", () => {
+  it("POSTs JSON with the caller key, client IP and no-store", async () => {
+    const fn = mockFetch(json(ok({ code: "FB-AAAA1111" })));
+    const body = { lines: [{ itemId: 1, modelId: 2, quantity: 3 }], provinceCode: "79", wardCode: "26734" };
+    await expect(storefrontPost("/api/web/checkout/quote", body, { clientIp: "1.2.3.4" })).resolves.toEqual({ ok: true, data: { code: "FB-AAAA1111" } });
+    const { url, init, headers } = call(fn);
+    expect(url).toBe("http://edge.test:5200/api/web/checkout/quote");
+    expect(init.method).toBe("POST");
+    expect(init.cache).toBe("no-store");
+    expect(init.next).toBeUndefined();
+    expect(JSON.parse(String(init.body))).toEqual(body);
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.get("X-Web-Caller-Key")).toBe(KEY);
+    expect(headers.get("X-Client-IP")).toBe("1.2.3.4");
+  });
+
+  it("omits X-Client-IP when unknown", async () => {
+    const fn = mockFetch(json(ok({})));
+    await storefrontPost("/x", {}, { clientIp: null });
+    expect(call(fn).headers.has("X-Client-IP")).toBe(false);
+  });
+
+  it("keeps the error details of a business refusal", async () => {
+    const details = [{ message: "m", messageParams: { field: "invoice.taxCode" } }, { message: "m", messageParams: { index: 0, itemId: 123, modelId: 1 } }];
+    mockFetch(json(fail("ValidationFailed", "x", details)));
+    await expect(storefrontPost("/x", {})).resolves.toEqual({ ok: false, code: "ValidationFailed", details });
+  });
+
+  it("returns a refusal without details as just the code", async () => {
+    mockFetch(json(fail("PriceChanged")));
+    await expect(storefrontPost("/x", {})).resolves.toEqual({ ok: false, code: "PriceChanged" });
+  });
+
+  it("throws a rate-limit error on HTTP 429, with Retry-After seconds", async () => {
+    mockFetch(new Response(JSON.stringify(fail("RateLimited")), { status: 429, headers: { "Retry-After": "60" } }));
+    const error = await storefrontPost("/x", {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StorefrontUnavailableError);
+    expect(isRateLimited(error)).toBe(true);
+    expect((error as StorefrontUnavailableError).retryAfterSeconds).toBe(60);
+    expect((error as StorefrontUnavailableError).status).toBe(429);
+  });
+
+  it("throws a rate-limit error on RateLimited at 200", async () => {
+    mockFetch(json(fail("RateLimited")));
+    expect(isRateLimited(await storefrontPost("/x", {}).catch((e: unknown) => e))).toBe(true);
+  });
+
+  it("GET 429 is a rate limit too", async () => {
+    mockFetch(json(fail("RateLimited"), 429));
+    expect(isRateLimited(await storefrontGet("/x", { cache: "no-store" }).catch((e: unknown) => e))).toBe(true);
+  });
+
+  it.each([401, 413, 503])("HTTP %i is an outage, not a rate limit", async (status) => {
+    mockFetch(json(fail("UpstreamUnavailable"), status));
+    const error = await storefrontPost("/x", {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StorefrontUnavailableError);
+    expect(isRateLimited(error)).toBe(false);
+  });
+
+  it("throws without a fetch when env is missing", async () => {
+    delete process.env.STOREFRONT_API_BASE_URL;
+    const fn = mockFetch(json(ok({})));
+    await expect(storefrontPost("/x", {})).rejects.toBeInstanceOf(StorefrontUnavailableError);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("throws on a network error", async () => {
+    mockFetch(() => Promise.reject(new TypeError("fetch failed")));
+    await expect(storefrontPost("/x", {})).rejects.toBeInstanceOf(StorefrontUnavailableError);
   });
 });
