@@ -1,6 +1,8 @@
 ﻿import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Docker image (Dockerfile): .next/standalone with a minimal server.js. Ignored by Vercel.
+  output: "standalone",
   // Metadata phải nằm trong HTML ban đầu, cả khi dùng trình duyệt thông thường.
   htmlLimitedBots: /.*/,
   async headers() {
