@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import ProductCard from "@/components/ProductCard";
 import { Icon } from "@/components/ui/Icon";
-import type { Product } from "@/lib/data";
+import type { WebProductCardDto } from "@/lib/storefront/types";
 import {
   clearRecentlyViewed,
   getRecentlyViewed,
@@ -19,12 +19,12 @@ type RecentlyViewedProps = {
   className?: string;
 };
 
-type ViewState = "idle" | "loading" | "ready" | "empty";
+type ViewState = "idle" | "ready" | "empty";
 
 /**
  * Dải cuộn ngang "Sản phẩm bạn đã xem":
- * - Đọc id từ localStorage sau mount, gọi API lấy giá/tồn/ảnh mới nhất từ DB.
- * - Có skeleton cùng tỷ lệ thẻ sản phẩm để tránh CLS; tự ẩn khi rỗng.
+ * - Đọc ảnh chụp thẻ sản phẩm từ localStorage sau mount (không gọi API; giá có thể đã cũ, trang chi tiết là chuẩn).
+ * - Tự ẩn khi rỗng.
  */
 export function RecentlyViewed({
   excludeId,
@@ -33,71 +33,34 @@ export function RecentlyViewed({
   className = "",
 }: RecentlyViewedProps) {
   const [state, setState] = useState<ViewState>("idle");
-  const [skeletonCount, setSkeletonCount] = useState(0);
-  const [items, setItems] = useState<Product[]>([]);
+  const [items, setItems] = useState<WebProductCardDto[]>([]);
   const stripRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
 
   const safeLimit = Math.max(1, Math.min(MAX_RECENTLY_VIEWED, limit));
 
-  const loadProducts = useCallback(
-    async (signal?: AbortSignal) => {
-      const ids = getRecentlyViewed()
-        .map((entry) => entry.id)
-        .filter((id) => id !== excludeId)
-        .slice(0, safeLimit);
-
-      if (ids.length === 0) {
-        setItems([]);
-        setSkeletonCount(0);
-        setState("empty");
-        return;
-      }
-
-      setSkeletonCount(ids.length);
-      setState((prev) => (prev === "ready" ? "ready" : "loading"));
-
-      try {
-        const res = await fetch(`/api/recommend/by-ids?ids=${ids.join(",")}`, {
-          signal,
-          cache: "no-store",
-        });
-        if (!res.ok) throw new Error("Không tải được sản phẩm đã xem");
-        const data = (await res.json()) as { items?: Product[] };
-        const nextItems = Array.isArray(data.items) ? data.items : [];
-        if (nextItems.length === 0) {
-          setItems([]);
-          setState("empty");
-          return;
-        }
-        setItems(nextItems);
-        setState("ready");
-      } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
-        setItems([]);
-        setState("empty");
-      }
-    },
-    [excludeId, safeLimit],
-  );
+  const loadProducts = useCallback(() => {
+    const cards = getRecentlyViewed()
+      .filter((entry) => entry.id !== excludeId)
+      .slice(0, safeLimit)
+      .map((entry) => entry.card);
+    setItems(cards);
+    setState(cards.length ? "ready" : "empty");
+  }, [excludeId, safeLimit]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    queueMicrotask(() => { if (!controller.signal.aborted) void loadProducts(controller.signal); });
+    let active = true;
+    queueMicrotask(() => { if (active) loadProducts(); });
 
-    const onLocalUpdate = () => {
-      void loadProducts();
-    };
+    const onLocalUpdate = () => loadProducts();
     const onStorage = (e: StorageEvent) => {
-      if (e.key === RECENTLY_VIEWED_KEY || e.key === null) {
-        void loadProducts();
-      }
+      if (e.key === RECENTLY_VIEWED_KEY || e.key === null) loadProducts();
     };
 
     window.addEventListener(RECENTLY_VIEWED_EVENT, onLocalUpdate);
     window.addEventListener("storage", onStorage);
     return () => {
-      controller.abort();
+      active = false;
       window.removeEventListener(RECENTLY_VIEWED_EVENT, onLocalUpdate);
       window.removeEventListener("storage", onStorage);
     };
@@ -106,7 +69,6 @@ export function RecentlyViewed({
   const handleClear = () => {
     clearRecentlyViewed();
     setItems([]);
-    setSkeletonCount(0);
     setState("empty");
   };
 
@@ -170,22 +132,8 @@ export function RecentlyViewed({
       <div
         ref={stripRef}
         className="grid grid-flow-col auto-cols-[calc((100%-14px)/2)] gap-3.5 overflow-x-auto snap-x snap-mandatory sm:auto-cols-[calc((100%-40px)/3)] sm:gap-5 lg:auto-cols-[calc((100%-80px)/5)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        aria-busy={state === "loading"}
       >
-        {state === "loading"
-          ? Array.from({ length: skeletonCount }).map((_, idx) => (
-              <div key={idx} className="product-card animate-pulse" aria-hidden="true">
-                <div className="product-image bg-[#f1f2ef]" />
-                <div className="product-info">
-                  <div className="min-h-[3.2em] space-y-1.5 pt-0.5">
-                    <div className="h-3.5 w-11/12 rounded bg-[#eef3ef]" />
-                    <div className="h-3.5 w-2/3 rounded bg-[#eef3ef]" />
-                  </div>
-                  <div className="mt-2 h-4 w-1/2 rounded bg-[#f1f2ef]" />
-                </div>
-              </div>
-            ))
-          : items.map((product) => <ProductCard key={product.item_id} p={product} />)}
+        {items.map((product) => <ProductCard key={product.itemId} p={product} />)}
       </div>
     </section>
   );

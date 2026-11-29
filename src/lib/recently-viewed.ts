@@ -1,11 +1,34 @@
-export const RECENTLY_VIEWED_KEY = "fb_recently_viewed";
+import type { WebProductCardDto } from "@/lib/storefront/types";
+
+// v2 stores a card snapshot per entry, so the strip renders without an API call (v1 held ids only).
+export const RECENTLY_VIEWED_KEY = "fb_recently_viewed_v2";
 export const MAX_RECENTLY_VIEWED = 20;
 export const RECENTLY_VIEWED_EVENT = "fb:recently-viewed";
 
 export type RecentlyViewedItem = {
   id: number;
   viewedAt: number;
+  card: WebProductCardDto;
 };
+
+function sanitizeCard(raw: unknown, id: number): WebProductCardDto | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  if (Number(c.itemId) !== id || typeof c.slug !== "string" || typeof c.name !== "string" || typeof c.price !== "number" || !Number.isFinite(c.price)) return null;
+  const optionalNumber = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  return {
+    itemId: id,
+    slug: c.slug,
+    name: c.name,
+    thumbnail: typeof c.thumbnail === "string" ? c.thumbnail : null,
+    price: c.price,
+    originalPrice: optionalNumber(c.originalPrice),
+    discountPercent: optionalNumber(c.discountPercent),
+    isNew: c.isNew === true,
+    isBestseller: c.isBestseller === true,
+    inStock: c.inStock !== false,
+  };
+}
 
 function canUseStorage(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -21,10 +44,13 @@ function sanitizeList(raw: unknown): RecentlyViewedItem[] {
     const id = Number((entry as { id?: unknown }).id);
     const viewedAt = Number((entry as { viewedAt?: unknown }).viewedAt);
     if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue;
+    const card = sanitizeCard((entry as { card?: unknown }).card, id);
+    if (!card) continue;
     seen.add(id);
     out.push({
       id,
       viewedAt: Number.isFinite(viewedAt) && viewedAt > 0 ? viewedAt : Date.now(),
+      card,
     });
     if (out.length >= MAX_RECENTLY_VIEWED) break;
   }
@@ -53,14 +79,16 @@ export function getRecentlyViewed(): RecentlyViewedItem[] {
   }
 }
 
-/** Ghi nhận một sản phẩm vừa xem lên đầu danh sách (bỏ trùng, tối đa 20). */
-export function addRecentlyViewed(productId: number): RecentlyViewedItem[] {
-  if (!Number.isSafeInteger(productId) || productId <= 0) return getRecentlyViewed();
+/** Ghi nhận một sản phẩm vừa xem (ảnh chụp thẻ sản phẩm) lên đầu danh sách (bỏ trùng, tối đa 20). */
+export function addRecentlyViewed(snapshot: WebProductCardDto): RecentlyViewedItem[] {
+  const productId = snapshot.itemId;
+  const card = sanitizeCard(snapshot, productId);
+  if (!Number.isSafeInteger(productId) || productId <= 0 || !card) return getRecentlyViewed();
   if (!canUseStorage()) return [];
 
   const existing = getRecentlyViewed().filter((item) => item.id !== productId);
   const next: RecentlyViewedItem[] = [
-    { id: productId, viewedAt: Date.now() },
+    { id: productId, viewedAt: Date.now(), card },
     ...existing,
   ].slice(0, MAX_RECENTLY_VIEWED);
 

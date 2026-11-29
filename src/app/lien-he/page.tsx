@@ -1,18 +1,12 @@
-import { POLICIES } from "@/content/policies";
-import { PolicyPageView } from "@/components/policy/PolicyPageView";
-import { ContactDetailsAndMap } from "@/components/policy/ContactDetailsAndMap";
-import { buildPolicyJsonLdList, buildPolicyMetadata } from "@/components/policy/policySeo";
+import { ContactBlock } from "@/components/content/ContactBlock";
+import { MarkdownPage, markdownPageMetadata } from "@/components/content/MarkdownPage";
+import { getSiteSettings } from "@/lib/storefront/site";
 
 export function generateMetadata() {
-  return buildPolicyMetadata("lien-he");
+  return markdownPageMetadata("lien-he");
 }
 
-export default function LienHePage() {
-  return (
-    <PolicyPageView
-      doc={POLICIES["lien-he"]}
-      jsonLdList={buildPolicyJsonLdList("lien-he")}
-      extraBeforeRelated={<ContactDetailsAndMap />}
-    />
-  );
+export default async function Page() {
+  const settings = await getSiteSettings();
+  return <MarkdownPage pageKey="lien-he"><ContactBlock settings={settings}/></MarkdownPage>;
 }

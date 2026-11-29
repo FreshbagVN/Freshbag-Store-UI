@@ -1,23 +1,30 @@
-import type { Category } from "./data";
+import type { ListingPrice, ListingSort, ListingView, WebCategoryNodeDto } from "@/lib/storefront/types";
 
-export type MenuCategory = Category & { count: number };
-export function mainCategories<T extends Category>(categories: T[]): T[] {
-  return categories.filter((c) => /túi|ba\s*lô|balo|vali|ví|cặp|phụ kiện du lịch|móc khóa/i.test(c.name) && !/máy ảnh|trang điểm|bỉm|khác/i.test(c.name));
-}
-/** Eight actual shopping categories, ordered like the reference's compact menu. */
-export function navigationCategories(categories: MenuCategory[]) {
-  return [100095, 100094, 100089, 100096, 100090, 100086, 100085, 100087]
-    .flatMap(id => categories.filter(c => c.id === id && c.count > 0));
-}
-export const sortOptions = [
-  ["featured", "Nổi bật"], ["price_asc", "Giá tăng dần"], ["price_desc", "Giá giảm dần"],
-  ["name_asc", "Tên A–Z"], ["name_desc", "Tên Z–A"], ["newest", "Mới nhất"],
-] as const;
-// Half-open intervals prevent overlaps at 50k, 200k, 500k and 1m.
-export const priceOptions = [
-  { value: "under50", label: "Dưới 50.000đ", min: 0, max: 50000 },
-  { value: "50to200", label: "50.000 – dưới 200.000đ", min: 50000, max: 200000 },
-  { value: "200to500", label: "200.000 – dưới 500.000đ", min: 200000, max: 500000 },
-  { value: "500to1000", label: "500.000 – 1.000.000đ", min: 500000, max: 1000001 },
-  { value: "over1000", label: "Trên 1.000.000đ", min: 1000001, max: undefined },
+export const sortOptions: readonly (readonly [ListingSort, string])[] = [
+  ["featured", "Nổi bật"], ["price-asc", "Giá tăng dần"], ["price-desc", "Giá giảm dần"],
+  ["name-asc", "Tên A–Z"], ["name-desc", "Tên Z–A"], ["newest", "Mới nhất"],
 ];
+// Half-open intervals [min, max) on the lowest effective variant price (edge wire values).
+export const priceOptions: readonly { value: ListingPrice; label: string }[] = [
+  { value: "lt50k", label: "Dưới 50.000đ" },
+  { value: "50k-200k", label: "50.000 – dưới 200.000đ" },
+  { value: "200k-500k", label: "200.000 – dưới 500.000đ" },
+  { value: "500k-1m", label: "500.000 – dưới 1.000.000đ" },
+  { value: "gte1m", label: "Từ 1.000.000đ" },
+];
+export const viewOptions: readonly (readonly [ListingView, string])[] = [["new", "Hàng mới"], ["bestsellers", "Bán chạy"], ["sale", "Khuyến mãi"]];
+
+export type FlatCategory = { id: number; slug: string; name: string; productCount: number; depth: number; parentSlug: string | null };
+
+/** The curated tree flattened in staff order (parents before children). */
+export function flattenCategories(tree: readonly WebCategoryNodeDto[], depth = 0, parentSlug: string | null = null): FlatCategory[] {
+  return tree.flatMap((node) => [
+    { id: node.id, slug: node.slug, name: node.name, productCount: node.productCount, depth, parentSlug },
+    ...flattenCategories(node.children ?? [], depth + 1, node.slug),
+  ]);
+}
+
+/** A category tree trimmed to nodes that have listable products. */
+export function nonEmptyTree(tree: readonly WebCategoryNodeDto[]): WebCategoryNodeDto[] {
+  return tree.filter((node) => node.productCount > 0).map((node) => ({ ...node, children: nonEmptyTree(node.children ?? []) }));
+}

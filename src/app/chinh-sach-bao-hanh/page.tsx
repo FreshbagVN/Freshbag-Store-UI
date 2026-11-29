@@ -1,16 +1,9 @@
-import { POLICIES } from "@/content/policies";
-import { PolicyPageView } from "@/components/policy/PolicyPageView";
-import { buildPolicyJsonLdList, buildPolicyMetadata } from "@/components/policy/policySeo";
+import { MarkdownPage, markdownPageMetadata } from "@/components/content/MarkdownPage";
 
 export function generateMetadata() {
-  return buildPolicyMetadata("chinh-sach-bao-hanh");
+  return markdownPageMetadata("chinh-sach-bao-hanh");
 }
 
-export default function ChinhSachBaoHanhPage() {
-  return (
-    <PolicyPageView
-      doc={POLICIES["chinh-sach-bao-hanh"]}
-      jsonLdList={buildPolicyJsonLdList("chinh-sach-bao-hanh")}
-    />
-  );
+export default function Page() {
+  return <MarkdownPage pageKey="chinh-sach-bao-hanh"/>;
 }

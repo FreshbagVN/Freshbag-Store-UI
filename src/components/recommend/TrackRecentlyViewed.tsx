@@ -2,12 +2,14 @@
 
 import { useEffect } from "react";
 import { addRecentlyViewed } from "@/lib/recently-viewed";
+import type { WebProductCardDto } from "@/lib/storefront/types";
 
-/** Component client ghi nhận sản phẩm đã xem vào localStorage, không render giao diện. */
-export function TrackRecentlyViewed({ productId }: { productId: number }) {
+/** Ghi ảnh chụp thẻ sản phẩm đã xem vào localStorage (không gọi API), không render giao diện. */
+export function TrackRecentlyViewed({ card }: { card: WebProductCardDto }) {
+  const serialized = JSON.stringify(card);
   useEffect(() => {
-    addRecentlyViewed(productId);
-  }, [productId]);
+    addRecentlyViewed(JSON.parse(serialized) as WebProductCardDto);
+  }, [serialized]);
 
   return null;
 }

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { brandFacts } from "@/content/brand-facts";
+import type { SiteContact } from "@/lib/contact";
+import { safeHttpUrl } from "@/lib/contact";
 
 function configuredSiteUrl() {
   try {
@@ -45,13 +47,19 @@ export const buildBreadcrumbJsonLd = breadcrumbJsonLd;
 export function openingHoursSpecification() {
   return { "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(day => `https://schema.org/${day}`), opens: brandFacts.opens, closes: brandFacts.closes };
 }
-export function organizationJsonLd() {
+/** Organization JSON-LD from the published site settings (null settings → brand name and URL only). */
+export function organizationJsonLd(settings: SiteContact | null) {
+  const zalo = safeHttpUrl(settings?.zaloChatUrl);
+  const phone = settings?.hotline?.trim() || undefined;
+  const email = settings?.email?.trim() || undefined;
   return { "@context": "https://schema.org", "@type": ["Organization", "OnlineStore"], "@id": organizationId,
-    name: brandFacts.brandName, legalName: brandFacts.companyName, slogan: brandFacts.slogan, url: absoluteUrl(), logo: absoluteUrl("/logo.png"),
-    telephone: brandFacts.hotline, email: brandFacts.email, openingHoursSpecification: openingHoursSpecification(),
-    address: { "@type": "PostalAddress", streetAddress: brandFacts.address, addressLocality: "TP. Hồ Chí Minh", addressCountry: "VN" },
-    contactPoint: [{ "@type": "ContactPoint", telephone: brandFacts.hotline, email: brandFacts.email, contactType: "customer service", areaServed: "VN", availableLanguage: "vi" },
-      { "@type": "ContactPoint", url: brandFacts.b2bZaloUrl, contactType: "business sales", areaServed: "VN", availableLanguage: "vi" }],
+    name: brandFacts.brandName, slogan: brandFacts.slogan, url: absoluteUrl(), logo: absoluteUrl("/logo.png"),
+    ...(settings?.companyName ? { legalName: settings.companyName } : {}),
+    ...(settings?.taxCode ? { taxID: settings.taxCode } : {}),
+    ...(phone ? { telephone: phone } : {}), ...(email ? { email } : {}),
+    openingHoursSpecification: openingHoursSpecification(),
+    ...(settings?.address ? { address: { "@type": "PostalAddress", streetAddress: settings.address, addressCountry: "VN" } } : {}),
+    ...(phone || email || zalo ? { contactPoint: [{ "@type": "ContactPoint", ...(phone ? { telephone: phone } : {}), ...(email ? { email } : {}), ...(zalo ? { url: zalo } : {}), contactType: "customer service", areaServed: "VN", availableLanguage: "vi" }] } : {}),
     ...(brandFacts.socialLinks ? { sameAs: brandFacts.socialLinks } : {}) };
 }
 export function websiteJsonLd() {
